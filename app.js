@@ -72,7 +72,7 @@ const OLDKEY = 'tacnago_v1';
 
 const defaultProfile = () => ({
   stamps:[], points:0, reviews:[], plan:[], coupons:[], lastDay:null, photos:{},
-  routesDone:[], tour:{ active:false, idx:0 }
+  favs:[], routesDone:[], tour:{ active:false, idx:0 }
 });
 
 let S = {
@@ -177,7 +177,8 @@ function doLogin(email, pass){
     S.authMsg = t('wrongPass'); render(); return;
   }
   S.user = email; S.authMsg = ''; S.tab = 'home'; S.view = null;
-  save(); render(); dailyStreak();
+  if(!me().favs) me().favs = [];
+  save(); render(); dailyStreak(); reloadPhotos();
   toast(t('welcomeBack') + ', ' + acc.name, 'good');
 }
 
@@ -207,13 +208,16 @@ function doRegister(name, email, pass){
 
 function doLogout(){
   S.user = null; S.authMode = 'in'; S.authMsg = ''; S.view = null; S.tab = 'home';
+  PHOTOS = {};
   save(); render();
 }
 
+function reloadPhotos(){ loadPhotos().then(()=>render()).catch(()=>{}); }
 function switchUser(email){
   if(!S.accounts[email]) return;
   S.user = email; S.view = null;
-  save(); render();
+  if(!S.accounts[email].favs) S.accounts[email].favs = [];
+  save(); render(); reloadPhotos();
   toast((EN()?'Profile: ':'Perfil: ') + S.accounts[email].name, 'good');
 }
 function toggleLang(){ S.lang = S.lang==='es'?'en':'es'; save(); render(); }
@@ -318,7 +322,7 @@ function headerArt(p, h=150){
   const glyph = `<div class="glyph" style="color:rgba(255,255,255,.34)">${ico(a.glyph, h>170 ? 66 : 50)}</div>`;
 
   // 1º la foto que el usuario cargó en su celular, 2º la foto oficial del repositorio
-  const mine = (me().photos || {})[p.id];
+  const mine = PHOTOS[p.id];
   const src = mine || (PHOTO_MISS.has(p.id) ? null : `fotos/${p.id}.jpg`);
 
   if(src){
@@ -540,6 +544,8 @@ function screenHome(){
           oninput="S.q=this.value" onkeydown="if(event.key==='Enter'){S.cat='all';go('explore')}">
       </div>
     </div>
+
+    ${wxWidget()}
 
     ${fairs.length? `<div class="banner">
       <div class="row grow">
@@ -823,9 +829,10 @@ function initMap(){
     const col = r ? r.color : catOf(p.cat).color;
     const isCur = p.id === curId;
     const done = r && r.custom && tour && tour.active && i < tour.idx;
+    const fav = !r && isFav(p.id);
     const icon = L.divIcon({ className:'', iconSize:[26,26], iconAnchor:[13,26],
-      html:`<div class="pin ${isCur?'pulse':''}" style="background:${done? '#0E8F6B' : col}${isCur?';transform:rotate(-45deg) scale(1.25)':''}">
-              <b>${r? (done? '✓' : i+1) : ''}</b></div>` });
+      html:`<div class="pin ${isCur?'pulse':''}" style="background:${done? '#0E8F6B' : (fav? '#E8457C' : col)}${isCur?';transform:rotate(-45deg) scale(1.25)':''}">
+              <b>${r? (done? '✓' : i+1) : (fav? '♥' : '')}</b></div>` });
     const m = L.marker([p.lat,p.lng],{icon}).addTo(map);
     pts.push([p.lat,p.lng]);
     m.bindPopup(`<div style="min-width:170px">
@@ -894,6 +901,10 @@ function screenProfile(){
         <div class="progbar"><i style="width:${pct}%"></i></div>
       </div>
     </div>
+
+    ${activityCard()}
+
+    ${favCard()}
 
     <div class="card p">
       <div class="sec-h" style="margin-bottom:9px"><h2>${ico('users',14)} ${t('accounts')}</h2></div>
@@ -999,7 +1010,7 @@ function renderModal(){
           <h4 style="color:var(--blue)">${ico('bus',13)} ${t('buses')}</h4>
           <div class="zoneline" style="margin:0 0 9px">
             <span class="zb" style="--zc:${zoneOf(p.zone).color}">${ico(p.zone==='ciudad'?'foot':'bus',10)} ${EN()?zoneOf(p.zone).nameEn:zoneOf(p.zone).name}</span>
-            <span>${p.travel ? t('travelTime')+': '+esc(p.travel) : t('inCity')}</span>
+            ${p.travel ? `<span>${t('travelTime')}: ${esc(p.travel)}</span>` : ''}
           </div>
           <div class="buses" style="margin:0">
             ${p.bus.map(b=>`<span class="bus" style="font-size:11px;padding:5px 9px">${esc(b)}</span>`).join('')}
@@ -1012,8 +1023,10 @@ function renderModal(){
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <button class="btn ghost" onclick="togglePlan('${p.id}')">
             ${ico(inPlan?'check':'plus',14)} ${inPlan? t('inPlan') : t('addPlan')}</button>
-          <button class="btn ghost" onclick="sharePlace('${p.id}')">${ico('share',14)} ${t('share')}</button>
+          <button class="btn ghost ${isFav(p.id)?'faved':''}" onclick="toggleFav('${p.id}')">
+            <span class="hrt">${isFav(p.id)?'♥':'♡'}</span> ${isFav(p.id)? t('inFav') : t('addFav')}</button>
         </div>
+        <button class="btn ghost" onclick="sharePlace('${p.id}')">${ico('share',14)} ${t('share')}</button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <button class="btn ghost" onclick="mapsTo(${p.lat},${p.lng},'${esc(p.name)}')">${ico('nav',14)} ${t('howToGet')}</button>
           <button class="btn ghost" onclick="locateOnMap('${p.id}')">${ico('map',14)} ${t('map')}</button>
@@ -1132,7 +1145,7 @@ function addPhoto(id, input){
     img.onload = () => {
       // se intenta la mejor calidad y se va bajando hasta que entre en el almacenamiento
       const pasos = [[1600,.86],[1280,.84],[1024,.80],[800,.74],[640,.66]];
-      const previa = me().photos[id];
+      const previa = PHOTOS[id];
       for(const [maxW, q] of pasos){
         const escala = Math.min(1, maxW / img.width);
         const cv = document.createElement('canvas');
@@ -1144,16 +1157,20 @@ function addPhoto(id, input){
         ctx.drawImage(img, 0, 0, cv.width, cv.height);
         let datos;
         try{ datos = cv.toDataURL('image/jpeg', q); }catch(err){ continue; }
-        me().photos[id] = datos;
-        if(save()){
+        PHOTOS[id] = datos;
+        const ancho = cv.width;
+        idbSet(S.user + '|' + id, datos).then(()=>{
           renderModal(); render();
-          toast((EN()?'Photo saved':'Foto guardada') + ' · ' + cv.width + 'px', 'good');
-          return;
-        }
+          toast((EN()?'Photo saved':'Foto guardada') + ' · ' + ancho + 'px', 'good');
+        }).catch(()=>{
+          if(previa === undefined) delete PHOTOS[id]; else PHOTOS[id] = previa;
+          renderModal();
+          toast(EN() ? 'The photo could not be saved' : 'No se pudo guardar la foto');
+        });
+        return;
       }
-      // no entró ni en la calidad más baja: se deja todo como estaba
-      if(previa === undefined) delete me().photos[id]; else me().photos[id] = previa;
-      save(); renderModal();
+      if(previa === undefined) delete PHOTOS[id]; else PHOTOS[id] = previa;
+      renderModal();
       toast(EN() ? 'No space left on this device for more photos'
                  : 'Este dispositivo ya no tiene espacio para más fotos');
     };
@@ -1662,16 +1679,16 @@ function viewAssistant(){
   return `<div>
     <div class="pad" style="padding-bottom:0">
       <div class="card p row">
-        <div class="vicu">🦙</div>
+        <img src="assets/jira.png" alt="" class="jirapic">
         <div class="grow">
-          <b style="font-size:14px">Vicu</b>
-          <div style="font-size:11px;color:var(--tx2)">${EN()?'Your local guide · answers only with TacnaGo data'
-            :'Tu guía local · responde solo con datos de TacnaGo'}</div>
+          <b style="font-size:14px">${t('jira')}</b>
+          <div style="font-size:11px;color:var(--tx2)">${t('jiraSub')}</div>
         </div>
       </div>
     </div>
     <div class="chat" id="chat">
-      ${S.chat.map(m=>`<div class="msg ${m.who==='bot'?'bot':'me'}">${m.text}</div>`).join('')}
+      ${S.chat.map(m=>`<div class="msg ${m.who==='bot'?'bot':'me'}">${m.text}</div>`
+        + (m.who==='bot' ? chatCards(m.ids) : '')).join('')}
     </div>
     <div class="qbtns">
       ${quick.map(q=>`<button class="qb" onclick="ask('${q.replace(/'/g,"\\'")}')">${q}</button>`).join('')}
@@ -1683,10 +1700,33 @@ function viewAssistant(){
     </div>
   </div>`;
 }
+function placesIn(html){
+  const vistos = [], out = [];
+  const re = /<b[^>]*>([^<]+)<\/b>/g; let m;
+  while((m = re.exec(html))){
+    const txt = m[1].trim();
+    const p = PLACES.find(x => x.name === txt);
+    if(p && !vistos.includes(p.id)){ vistos.push(p.id); out.push(p.id); }
+  }
+  return out.slice(0,4);
+}
+function chatCards(ids){
+  if(!ids || !ids.length) return '';
+  return `<div class="chatcards">` + ids.map(id=>{
+    const p = place(id); if(!p) return '';
+    const c = catOf(p.cat);
+    return `<button class="chatcard" onclick="openPlace('${p.id}')">
+      <span class="cc-ic" style="background:${c.color}1f;color:${c.color}">${ico(c.icon||'pin',14)}</span>
+      <span class="cc-tx"><b>${esc(p.name)}</b><i>${esc(pSub(p))}</i></span>
+      <span class="cc-go">${ico('chevron',13)}</span>
+    </button>`;
+  }).join('') + `</div>`;
+}
 function ask(q){
   q = (q||'').trim(); if(!q) return;
+  const resp = answer(q);
   S.chat.push({who:'me', text:esc(q)});
-  S.chat.push({who:'bot', text:answer(q)});
+  S.chat.push({who:'bot', text:resp, ids:placesIn(resp)});
   render();
   setTimeout(()=>{ const c=document.getElementById('chat'); if(c) c.scrollIntoView({block:'end',behavior:'smooth'}); },60);
 }
@@ -1694,6 +1734,17 @@ function pLink(p){ return `<b>${esc(p.name)}</b>`; }
 function listOf(arr, extra){
   return arr.slice(0,5).map(p=>`• ${pLink(p)}${extra?' — '+extra(p):''}`).join('<br>');
 }
+// palabras que no identifican a ningún lugar por sí solas
+const STOP = ['la','el','los','las','de','del','en','y','a','san','santa','plaza','casa','museo',
+              'parque','mercado','feria','centro','the','of'];
+// ¿el texto nombra a este lugar? se exige la palabra completa y que sea distintiva
+function nameHit(p, word){
+  const limpio = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const partes = limpio(p.name).split(/[^a-z0-9]+/).filter(w => w.length > 3 && !STOP.includes(w));
+  if(!partes.length) return false;
+  return word(...partes);
+}
+
 function answer(qRaw){
   const q = qRaw.toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -1713,8 +1764,7 @@ function answer(qRaw){
   }
   // transporte a un lugar
   if(has('bus','combi','ruta','linea','línea','llego','llegar','get to','how do i get')){
-    const found = PLACES.filter(p=> q.includes(p.name.toLowerCase().split(' ')[0]) ||
-      p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(' ').some(w=>w.length>4 && q.includes(w)));
+    const found = PLACES.filter(p=> nameHit(p, word));
     if(found.length) return found.slice(0,3).map(p=>
       (EN()?`To reach <b>${esc(p.name)}</b> take: 🚍 ${p.bus.join(', ')}.<br>📍 ${esc(p.address)}`
           :`Para llegar a <b>${esc(p.name)}</b> toma: 🚍 ${p.bus.join(', ')}.<br>📍 ${esc(p.address)}`)).join('<br><br>');
@@ -1860,9 +1910,15 @@ function viewCredits(){
       ${EN()?'Year':'Año'}: 2026 · Tacna, Perú
     </div>
     <div class="card p" style="font-size:11.5px;color:var(--tx2);line-height:1.7">
+      <b style="color:var(--tx);display:block;margin-bottom:5px">${EN()?'A merged version':'Versión unificada'}</b>
+      ${EN()
+        ? 'This build merges the two prototypes the team developed in parallel. From the second one it takes Jira the cat as the in-app guide, the tappable place cards in her answers, favourites with pink pins on the map, the exploration activity chart and the opening screen.'
+        : 'Esta versión une los dos prototipos que el equipo desarrolló en paralelo. Del segundo se tomaron a Jira, la michi, como guía dentro de la app, las tarjetas de lugares en sus respuestas, los favoritos con pin rosado en el mapa, el gráfico de actividad de exploración y la pantalla de bienvenida.'}
+    </div>
+    <div class="card p" style="font-size:11.5px;color:var(--tx2);line-height:1.7">
       <b style="color:var(--tx);display:block;margin-bottom:5px">${EN()?'Technology':'Tecnología'}</b>
-      ${EN()?'Progressive Web App (installable), OpenStreetMap + Leaflet, geolocation, local storage on the device, offline mode with service worker. Accounts are stored on the device itself; a server such as Firebase Authentication would be the next step for accounts shared across phones.'
-            :'Aplicación web progresiva (instalable), OpenStreetMap + Leaflet, geolocalización, almacenamiento local en el dispositivo y modo sin conexión con service worker. Las cuentas se guardan en el propio dispositivo; un servidor como Firebase Authentication sería el siguiente paso para que la misma cuenta funcione en varios celulares.'}
+      ${EN()?'Progressive Web App (installable), OpenStreetMap + Leaflet, geolocation, local storage on the device, offline mode with service worker. Team photos are stored in IndexedDB and the weather comes from Open-Meteo, a free service that needs no key. Accounts are stored on the device itself; a server such as Firebase Authentication would be the next step for accounts shared across phones.'
+            :'Aplicación web progresiva (instalable), OpenStreetMap + Leaflet, geolocalización, almacenamiento local en el dispositivo y modo sin conexión con service worker. Las fotos del equipo se guardan en IndexedDB y el clima se consulta a Open-Meteo, un servicio gratuito que no requiere clave. Las cuentas se guardan en el propio dispositivo; un servidor como Firebase Authentication sería el siguiente paso para que la misma cuenta funcione en varios celulares.'}
     </div>
     <div class="note">${ico('alert',14)}<span>${EN()
       ?'Prototype for academic purposes. Addresses, hours, bus lines and prices were compiled by the team and must be verified before public release.'
@@ -1875,6 +1931,281 @@ function resetAll(){
                   :'¿Reiniciar sellos, puntos, reseñas y plan de este perfil?')) return;
   S.profiles[S.user] = defaultProfile();
   save(); render(); toast(EN()?'Profile reset':'Perfil reiniciado','good');
+}
+
+
+/* ==========================================================================
+   FOTOS EN INDEXEDDB  ·  mucho más espacio que el almacenamiento normal
+   ========================================================================== */
+let PHOTOS = {};                 // caché en memoria del usuario activo
+const IDB_NAME = 'tacnago_fotos', IDB_STORE = 'fotos';
+let _idb = null;
+
+function idb(){
+  if(_idb) return _idb;
+  _idb = new Promise((ok, no)=>{
+    if(!window.indexedDB) return no('sin indexedDB');
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = ()=>{ req.result.createObjectStore(IDB_STORE); };
+    req.onsuccess = ()=> ok(req.result);
+    req.onerror = ()=> no(req.error);
+  });
+  return _idb;
+}
+async function idbSet(key, val){
+  const db = await idb();
+  return new Promise((ok,no)=>{
+    const tx = db.transaction(IDB_STORE,'readwrite');
+    tx.objectStore(IDB_STORE).put(val, key);
+    tx.oncomplete = ()=> ok(true); tx.onerror = ()=> no(tx.error);
+  });
+}
+async function idbDel(key){
+  const db = await idb();
+  return new Promise((ok)=>{
+    const tx = db.transaction(IDB_STORE,'readwrite');
+    tx.objectStore(IDB_STORE).delete(key); tx.oncomplete = ()=> ok(true); tx.onerror = ()=> ok(false);
+  });
+}
+async function idbAll(prefix){
+  const db = await idb();
+  return new Promise((ok)=>{
+    const out = {};
+    const tx = db.transaction(IDB_STORE,'readonly');
+    const cur = tx.objectStore(IDB_STORE).openCursor();
+    cur.onsuccess = e=>{
+      const c = e.target.result;
+      if(!c){ ok(out); return; }
+      if(String(c.key).startsWith(prefix)) out[String(c.key).slice(prefix.length)] = c.value;
+      c.continue();
+    };
+    cur.onerror = ()=> ok(out);
+  });
+}
+
+async function loadPhotos(){
+  if(!S.user) { PHOTOS = {}; return; }
+  try{ PHOTOS = await idbAll(S.user + '|'); }
+  catch(e){ PHOTOS = (me().photos) || {}; return; }        // respaldo: las de antes
+  // migra las fotos que quedaron en el almacenamiento antiguo
+  const viejas = me().photos || {};
+  const pend = Object.keys(viejas);
+  if(pend.length){
+    for(const id of pend){
+      try{ await idbSet(S.user + '|' + id, viejas[id]); PHOTOS[id] = viejas[id]; }catch(e){}
+    }
+    me().photos = {};
+    save();
+  }
+}
+
+/* ==========================================================================
+   FAVORITOS
+   ========================================================================== */
+const isFav = id => (me().favs || []).includes(id);
+function toggleFav(id){
+  const p = me();
+  if(!p.favs) p.favs = [];
+  const i = p.favs.indexOf(id);
+  if(i >= 0){ p.favs.splice(i,1); toast(EN()?'Removed from favourites':'Quitado de favoritos'); }
+  else { p.favs.push(id); toast(t('inFav'), 'good'); }
+  save();
+  if(S.detail) renderModal();
+  render();
+}
+
+/* ==========================================================================
+   CLIMA REAL DE TACNA  (Open-Meteo, sin clave ni registro)
+   ========================================================================== */
+let WX = null, WX_STATE = 'idle';
+const WX_KEY = 'tacnago_clima';
+
+function wxLabel(code){
+  const e = WMO[code];
+  return e ? (EN() ? e[1] : e[0]) : (EN() ? 'No data' : 'Sin dato');
+}
+function wxTip(code, temp){
+  const lluvia = code >= 51;
+  if(EN()){
+    if(lluvia) return 'Take a jacket, it may rain.';
+    if(temp >= 24) return 'Cap and sunscreen: the sun is strong.';
+    if(temp <= 15) return 'It is chilly, take a sweater.';
+    return 'Nice weather to walk around the centre.';
+  }
+  if(lluvia) return 'Lleva casaca, puede llover.';
+  if(temp >= 24) return 'Lleva gorro y bloqueador, el sol pega fuerte.';
+  if(temp <= 15) return 'Está fresco, lleva una chompa.';
+  return 'Buen clima para caminar por el centro.';
+}
+
+function wxLoadCache(){
+  try{
+    const raw = localStorage.getItem(WX_KEY);
+    if(raw){ const d = JSON.parse(raw); if(d && d.temp !== undefined) { WX = d; WX_STATE = 'cache'; } }
+  }catch(e){}
+}
+
+async function wxFetch(){
+  if(!navigator.onLine){ WX_STATE = WX ? 'cache' : 'off'; return; }
+  WX_STATE = WX ? 'cache' : 'load';
+  const el = document.getElementById('wxbox'); if(el) el.outerHTML = wxWidget();
+  try{
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=-18.0137&longitude=-70.2508'
+      + '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min'
+      + '&timezone=America%2FLima&forecast_days=1';
+    const r = await fetch(url, { cache:'no-store' });
+    if(!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    const temp = j && j.current && j.current.temperature_2m;
+    if(typeof temp !== 'number') throw new Error('respuesta inesperada');
+    WX = {
+      temp: Math.round(temp),
+      code: (j.current.weather_code !== undefined) ? j.current.weather_code : null,
+      max: (j.daily && Array.isArray(j.daily.temperature_2m_max)) ? Math.round(j.daily.temperature_2m_max[0]) : null,
+      min: (j.daily && Array.isArray(j.daily.temperature_2m_min)) ? Math.round(j.daily.temperature_2m_min[0]) : null,
+      at: Date.now()
+    };
+    WX_STATE = 'ok';
+    try{ localStorage.setItem(WX_KEY, JSON.stringify(WX)); }catch(e){}
+  }catch(e){
+    console.warn('clima:', e.message);
+    WX_STATE = WX ? 'cache' : 'off';     // nunca se inventa un dato
+  }
+  const el2 = document.getElementById('wxbox'); if(el2) el2.outerHTML = wxWidget();
+}
+
+function wxWidget(){
+  if(WX_STATE === 'load' && !WX){
+    return `<div class="card p wx" id="wxbox"><div class="row">
+      <div class="wxico"><div class="spin" style="margin:0"></div></div>
+      <span style="font-size:12.5px;color:var(--tx2)">${t('weatherLoading')}</span></div></div>`;
+  }
+  if(!WX){
+    return `<div class="card p wx" id="wxbox"><div class="row">
+      <div class="wxico">${ico('alert',18)}</div>
+      <div class="grow"><b style="font-size:12.5px">${t('weatherOff')}</b>
+      <div style="font-size:10.5px;color:var(--tx3)">${EN()?'It will load when there is a connection.':'Se cargará cuando haya conexión.'}</div></div>
+      <button class="btn sm ghost" onclick="wxFetch()">${ico('refresh',13)}</button></div></div>`;
+  }
+  const viejo = WX_STATE === 'cache' || (Date.now() - WX.at > 3*3600*1000);
+  const rango = (WX.max !== null && WX.min !== null) ? `${EN()?'High':'Máx'} ${WX.max}° · ${EN()?'Low':'Mín'} ${WX.min}°` : '';
+  return `<div class="card p wx" id="wxbox">
+    <div class="between">
+      <div class="row grow" style="min-width:0">
+        <div class="wxico">${ico('sun',20)}</div>
+        <div class="grow" style="min-width:0">
+          <div style="font-size:10.5px;color:var(--tx3);font-weight:700">${t('weather')}${rango? ' · '+rango : ''}</div>
+          <div class="row" style="gap:7px;align-items:baseline">
+            <b style="font-size:21px;font-weight:900">${WX.temp}°C</b>
+            <span style="font-size:11.5px;font-weight:800;color:var(--amber)">${esc(wxLabel(WX.code))}</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn sm ghost" onclick="wxFetch()" title="${EN()?'Refresh':'Actualizar'}">${ico('refresh',13)}</button>
+    </div>
+    <div class="jiratip">
+      <img src="assets/jira.png" alt="" class="jirapic sm">
+      <span><b>${t('weatherTip')}:</b> ${esc(wxTip(WX.code, WX.temp))}</span>
+    </div>
+    ${viejo? `<div style="font-size:9.5px;color:var(--tx3);margin-top:7px">${t('weatherOld')} · ${new Date(WX.at).toLocaleString(EN()?'en-GB':'es-PE',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'})}</div>`:''}
+  </div>`;
+}
+
+/* ==========================================================================
+   PANTALLA DE BIENVENIDA
+   ========================================================================== */
+function splashShow(){
+  const el = document.getElementById('splash');
+  if(!el) return;
+  el.innerHTML = `<div class="splashin" onclick="splashHide()">
+      <img src="assets/logo-splash.png" alt="TacnaGo 2026" class="splashlogo">
+      <h1>TacnaGo <span>2026</span></h1>
+      <p>${t('splashTag')}</p>
+      <div class="splashbar"><i></i></div>
+    </div>`;
+  el.classList.add('on');
+  setTimeout(splashHide, 1500);
+}
+function splashHide(){
+  const el = document.getElementById('splash');
+  if(!el || !el.classList.contains('on')) return;
+  el.classList.add('out');
+  setTimeout(()=>{ el.classList.remove('on','out'); el.innerHTML = ''; }, 320);
+}
+
+function favCard(){
+  const ids = me().favs || [];
+  return `<div class="card p">
+    <div class="sec-h" style="margin-bottom:9px">
+      <h2><span class="hrt" style="color:#E8457C">\u2665</span> ${t('favorites')}</h2>
+      <span class="cnt">${ids.length}</span>
+    </div>
+    ${ids.length
+      ? `<div class="favlist">${ids.map(id=>{
+          const p = place(id); if(!p) return '';
+          const c = catOf(p.cat);
+          return `<button class="chatcard" onclick="openPlace('${p.id}')">
+            <span class="cc-ic" style="background:${c.color}1f;color:${c.color}">${ico(c.icon||'pin',14)}</span>
+            <span class="cc-tx"><b>${esc(p.name)}</b><i>${esc(pSub(p))}</i></span>
+            <span class="cc-go">${ico('chevron',13)}</span></button>`;
+        }).join('')}</div>
+        <div class="tiny-note">${t('favHint')}</div>`
+      : `<div class="tiny-note">${t('noFavs')}</div>`}
+  </div>`;
+}
+
+/* ==========================================================================
+   TARJETA DE ACTIVIDAD
+   ========================================================================== */
+function activityCard(){
+  const p = me();
+  const total = PLACES.length;
+  const vis = p.stamps.length;
+  const pct = total ? Math.round(vis/total*100) : 0;
+  const R = 26, C = 2*Math.PI*R;
+  return `<div class="card p">
+    <div class="sec-h" style="margin-bottom:11px">
+      <h2>${ico('award',14)} ${t('activity')}</h2>
+      <span class="cnt" style="color:var(--amber);font-weight:800">${pct}% ${t('explored')}</span>
+    </div>
+    <div class="between" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px">
+      <div class="grow" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div>
+          <div class="kpi-k">${ico('pin',11)} ${t('visited')}</div>
+          <div class="kpi-v">${vis} <span style="font-size:12px;color:var(--tx3);font-weight:600">/ ${total}</span></div>
+        </div>
+        <div>
+          <div class="kpi-k">${ico('award',11)} ${t('points')}</div>
+          <div class="kpi-v" style="color:var(--amber)">${p.points}</div>
+        </div>
+      </div>
+      <svg width="62" height="62" viewBox="0 0 62 62" style="flex:0 0 auto">
+        <circle cx="31" cy="31" r="${R}" fill="none" stroke="var(--bg3)" stroke-width="6"/>
+        <circle cx="31" cy="31" r="${R}" fill="none" stroke="var(--amber)" stroke-width="6" stroke-linecap="round"
+          stroke-dasharray="${C}" stroke-dashoffset="${C - pct/100*C}" transform="rotate(-90 31 31)"/>
+        <text x="31" y="31" text-anchor="middle" dominant-baseline="central"
+          font-size="12" font-weight="800" fill="var(--tx)">${pct}%</text>
+      </svg>
+    </div>
+    <div style="margin-top:13px">
+      <div class="between" style="font-size:10.5px;color:var(--tx3);font-weight:700;margin-bottom:9px">
+        <span>${ico('nav',11)} ${t('routeProgress')}</span><span>${t('stops')}</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        ${ROUTES.map(r=>{
+          const hechas = r.stops.filter(id=>p.stamps.includes(id)).length;
+          const pc = Math.round(hechas/r.stops.length*100);
+          return `<button class="rprog" onclick="showRoute('${r.id}')">
+            <div class="between" style="font-size:11px;margin-bottom:4px">
+              <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${EN()?r.titleEn:r.title}</span>
+              <span style="color:var(--tx3);font-weight:800;flex:0 0 auto">${hechas}/${r.stops.length} · ${pc}%</span>
+            </div>
+            <div class="rbar"><i style="width:${pc}%;background:${r.color}"></i></div>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
 }
 
 /* ==========================================================================
@@ -1930,8 +2261,12 @@ function boot(){
       <button class="btn sm ghost" style="background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.2);color:#fff"
         onclick="dismissInstall()">${t('later')}</button>
     </div>`;
+  splashShow();
+  wxLoadCache();
   render();
   if(S.user) dailyStreak();
+  loadPhotos().then(()=>{ if(Object.keys(PHOTOS).length) render(); }).catch(()=>{});
+  wxFetch();
   netState();
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
