@@ -1,5 +1,5 @@
 /* TacnaGo — service worker: permite usar la app sin conexión */
-const CACHE = 'tacnago-v5';
+const CACHE = 'tacnago-v6';
 const KEEP = ['tacnago-tiles', 'tacnago-fotos'];
 const CORE = [
   './', './index.html', './styles.css', './data.js', './app.js', './manifest.json',

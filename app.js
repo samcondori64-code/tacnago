@@ -79,7 +79,7 @@ let S = {
   lang:'es', theme:'dark', tab:'home', view:null,
   user:null,                 // correo de la cuenta con sesión abierta
   accounts:{}, profiles:{},
-  q:'', cat:'all', food:'all', bus:'all', zone:'all',
+  q:'', cat:'all', food:'all', bus:'all', zone:'all', pay:'all', today:false, top:false,
   routeOnMap:null, detail:null, chat:[],
   authMode:'in', authMsg:'', geo:null, geoState:'off'
 };
@@ -356,9 +356,23 @@ function filtered(){
     const okF = S.food==='all' || p.food===S.food;
     const okB = S.bus==='all' || p.bus.includes(S.bus);
     const okZ = S.zone==='all' || p.zone===S.zone;
-    return okQ && okC && okF && okB && okZ;
-  });
+    const okP = payOk(p);
+    const okD = !S.today || (p.openDays || []).includes(new Date().getDay());
+    return okQ && okC && okF && okB && okZ && okP && okD;
+  }).sort((a,b)=> S.top ? (b.rating||0) - (a.rating||0) : 0);
 }
+// Tramos de precio: se usa el campo numérico, no el texto.
+function payOk(p){
+  const s = p.soles;
+  switch(S.pay){
+    case 'free': return s === 0;
+    case 'low':  return s > 0 && s <= 15;
+    case 'mid':  return s > 15 && s <= 40;
+    case 'high': return s > 40;
+    default:     return true;
+  }
+}
+const PAGOS = [['free','freeOnly'],['low','upTo'],['mid','mid'],['high','high']];
 const allBusLines = [...new Set(PLACES.flatMap(p=>p.bus))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
 
 /* ==========================================================================
@@ -683,7 +697,8 @@ function shareText(txt){
 /* ---------- EXPLORAR ---------- */
 function screenExplore(){
   const list = filtered();
-  const active = S.cat!=='all' || S.bus!=='all' || S.q || S.food!=='all' || S.zone!=='all';
+  const active = S.cat!=='all' || S.bus!=='all' || S.q || S.food!=='all' || S.zone!=='all'
+    || S.pay!=='all' || S.today || S.top;
   return `<div class="pad stack">
     <div class="searchwrap">
       ${ico('search',17)}
@@ -704,6 +719,16 @@ function screenExplore(){
       ${ZONES.map(z=>`<button class="pill ${S.zone===z.id?'on':''}" onclick="S.zone='${z.id}';render()">
         ${EN()?z.shortEn:z.short} · ${PLACES.filter(p=>p.zone===z.id).length}</button>`).join('')}
     </div>
+    <div class="scroller">
+      <button class="pill ${S.pay==='all'&&!S.today&&!S.top?'on':''}"
+        onclick="S.pay='all';S.today=false;S.top=false;render()">${t('allCats')}</button>
+      ${PAGOS.map(([id,k])=>`<button class="pill ${S.pay===id?'on':''}"
+        onclick="S.pay=(S.pay==='${id}'?'all':'${id}');render()">${t(k)}</button>`).join('')}
+      <button class="pill ${S.today?'on':''}" onclick="S.today=!S.today;render()">
+        ${ico('clock',12)} ${t('openToday')}</button>
+      <button class="pill ${S.top?'on':''}" onclick="S.top=!S.top;render()">
+        \u2605 ${t('topRated')}</button>
+    </div>
     <div class="selrow">
       <label>${ico('bus',14)} ${t('line')}</label>
       <select onchange="S.bus=this.value;refreshList()">
@@ -714,7 +739,7 @@ function screenExplore(){
     <div class="between" style="font-size:11.5px;color:var(--tx2);padding:0 2px">
       <span id="cnt">${t('showing')} <b>${list.length}</b> ${t('found')}</span>
       ${active?`<button class="link" style="color:var(--crimson-l);font-weight:800;font-size:11.5px"
-        onclick="S.q='';S.cat='all';S.food='all';S.bus='all';S.zone='all';render()">${ico('refresh',12)} ${t('clear')}</button>`:''}
+        onclick="S.q='';S.cat='all';S.food='all';S.bus='all';S.zone='all';S.pay='all';S.today=false;S.top=false;render()">${ico('refresh',12)} ${t('clear')}</button>`:''}
     </div>
     <div class="stack" id="plist">${list.length? list.map(placeCard).join('') : emptyBox(t('noResults'))}</div>
   </div>`;
