@@ -1,5 +1,5 @@
 /* TacnaGo — service worker: permite usar la app sin conexión */
-const CACHE = 'tacnago-v4';
+const CACHE = 'tacnago-v5';
 const KEEP = ['tacnago-tiles', 'tacnago-fotos'];
 const CORE = [
   './', './index.html', './styles.css', './data.js', './app.js', './manifest.json',
@@ -36,8 +36,11 @@ self.addEventListener('fetch', e=>{
   if(req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // El clima se pide siempre a la red; nunca se responde con algo guardado.
+  // El clima y las tasas se piden siempre a la red; nunca se responde con algo guardado.
   if(url.hostname.endsWith('open-meteo.com')) return;
+
+  // Las tasas de cambio tambien se piden siempre a la red.
+  if(url.hostname.endsWith('er-api.com')) return;
 
   // Los mosaicos del mapa solo se usan con conexión; se guardan los ya vistos.
   if(url.hostname.endsWith('tile.openstreetmap.org')){

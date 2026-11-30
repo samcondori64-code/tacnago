@@ -632,3 +632,11 @@ nav.bot span{font-size:9.5px;font-weight:700}
   background:linear-gradient(90deg,var(--crimson-l),var(--amber));
   animation:splashrun 1.1s ease-in-out infinite}
 @keyframes splashrun{0%{transform:translateX(-70%)}100%{transform:translateX(170%)}}
+
+/* --- Convertidor de monedas --- */
+.fxlbl{font-size:10px;color:var(--tx3);font-weight:700;margin-bottom:4px}
+.fxgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:11px}
+.fxfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.fxdim{font-size:9.5px;color:var(--tx3);line-height:1.35}
+.lnk{background:none;border:none;padding:0;font:inherit;font-weight:800;
+  color:var(--amber);cursor:pointer;text-decoration:underline}

@@ -1203,54 +1203,114 @@ function viewScreen(){
 /* ---------- CONVERTIDOR DE MONEDA ---------- */
 let FXV = { amount:100, from:'PEN' };
 function fxWidget(big){
-  const v = parseFloat(FXV.amount)||0;
-  const pen = v / FX[FXV.from];
-  const out = {
-    PEN: pen.toFixed(2),
-    CLP: Math.round(pen*FX.CLP).toLocaleString('es-PE'),
-    BOB: (pen*FX.BOB).toFixed(2),
-    USD: (pen*FX.USD).toFixed(2)
-  };
+  const m = MONEDAS.find(x=>x.id===FXV.from) || MONEDAS[0];
   return `<div class="card p" id="fxbox">
     <div class="sec-h" style="margin-bottom:10px">
       <h2>${ico('swap',14)} ${t('converter')}</h2>
-      <span class="cnt">PEN · CLP · BOB · USD</span>
+      <span class="cnt">${big ? MONEDAS.length + (EN()?' currencies':' monedas')
+        : `<button class="lnk" onclick="openView('fx')">${EN()?'See all':'Ver todas'}</button>`}</span>
     </div>
-    <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:9px">
+    <div style="display:grid;grid-template-columns:1.1fr 1.3fr;gap:9px">
       <div>
-        <div style="font-size:10px;color:var(--tx3);font-weight:700;margin-bottom:4px">${t('amount')}</div>
+        <div class="fxlbl">${t('amount')}</div>
         <input type="number" inputmode="decimal" style="width:100%" value="${FXV.amount}"
           oninput="FXV.amount=this.value;fxUpdate()">
       </div>
       <div>
-        <div style="font-size:10px;color:var(--tx3);font-weight:700;margin-bottom:4px">${t('from')}</div>
+        <div class="fxlbl">${t('from')}</div>
         <select style="width:100%" onchange="FXV.from=this.value;fxUpdate()">
-          <option value="PEN" ${FXV.from==='PEN'?'selected':''}>PEN · Soles</option>
-          <option value="CLP" ${FXV.from==='CLP'?'selected':''}>CLP · Pesos</option>
-          <option value="BOB" ${FXV.from==='BOB'?'selected':''}>BOB · Bolivianos</option>
-          <option value="USD" ${FXV.from==='USD'?'selected':''}>USD · Dólares</option>
+          ${MONEDAS.map(c=>`<option value="${c.id}" ${FXV.from===c.id?'selected':''}>
+            ${c.id} · ${EN()?c.nameEn:c.name} (${EN()?c.paisEn:c.pais})</option>`).join('')}
         </select>
       </div>
     </div>
-    <div class="fx3" id="fxout" style="grid-template-columns:repeat(4,1fr)">
-      <div class="fxc"><span>Soles</span><b style="color:var(--crimson-l)">S/ ${out.PEN}</b></div>
-      <div class="fxc"><span>Pesos</span><b style="color:var(--blue)">$${out.CLP}</b></div>
-      <div class="fxc"><span>Bs</span><b style="color:var(--amber)">${out.BOB}</b></div>
-      <div class="fxc"><span>USD</span><b style="color:var(--green)">$${out.USD}</b></div>
-    </div>
+    <div class="fxgrid" id="fxout" data-corto="${big?'0':'1'}">${fxRows(!big)}</div>
+    <div class="fxfoot" id="fxfoot">${fxStamp(big)}</div>
     ${big? `<div class="note" style="margin-top:11px">${ico('alert',14)}<span>${t('fxNote')}</span></div>`:''}
   </div>`;
 }
+
+function fxNum(valor, dec){
+  if(dec === 0) return Math.round(valor).toLocaleString(EN()?'en-US':'es-PE');
+  return valor.toLocaleString(EN()?'en-US':'es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+// En el inicio solo se muestran las 4 monedas más usadas en Tacna; en su
+// propia pantalla salen todas.
+const FX_CORTAS = ['PEN','USD','CLP','BOB'];
+function fxRows(corto){
+  const v = parseFloat(FXV.amount) || 0;
+  const pen = v / FX[FXV.from];            // todo pasa primero a soles
+  let lista = MONEDAS.filter(c=>c.id !== FXV.from);
+  if(corto) lista = lista.filter(c=>FX_CORTAS.includes(c.id)).slice(0,4);
+  return lista.map(c=>`
+    <div class="fxc">
+      <span>${c.id} · ${EN()?c.paisEn:c.pais}</span>
+      <b style="color:${c.color}">${c.sym} ${fxNum(pen * FX[c.id], c.dec)}</b>
+    </div>`).join('');
+}
+function fxStamp(big){
+  if(FX_STATE === 'load') return `<span class="fxdim">${t('fxUpdating')}</span>`;
+  const txt = (FX_STATE === 'ok')
+    ? `${t('fxLive')} · ${FX_FECHA}`
+    : `${t('fxSaved')} ${FX_FECHA}`;
+  return `<span class="fxdim">${txt}${big? ' · ' + t('fxSource') : ''}</span>
+    <button class="btn sm ghost" onclick="fxFetch()">${ico('refresh',12)}</button>`;
+}
 function fxUpdate(){
-  const v = parseFloat(FXV.amount)||0;
-  const pen = v / FX[FXV.from];
   const el = document.getElementById('fxout');
-  if(!el) return;
-  el.innerHTML = `
-    <div class="fxc"><span>Soles</span><b style="color:var(--crimson-l)">S/ ${pen.toFixed(2)}</b></div>
-    <div class="fxc"><span>Pesos</span><b style="color:var(--blue)">$${Math.round(pen*FX.CLP).toLocaleString('es-PE')}</b></div>
-    <div class="fxc"><span>Bs</span><b style="color:var(--amber)">${(pen*FX.BOB).toFixed(2)}</b></div>
-    <div class="fxc"><span>USD</span><b style="color:var(--green)">$${(pen*FX.USD).toFixed(2)}</b></div>`;
+  if(el) el.innerHTML = fxRows(el.dataset.corto === '1');
+}
+
+/* Tasas en vivo. Si no hay internet se usan las guardadas y se dice de cuándo son. */
+let FX_STATE = 'idle';
+const FX_KEY = 'tacnago_tasas';
+
+function fxLoadCache(){
+  try{
+    const d = JSON.parse(localStorage.getItem(FX_KEY) || 'null');
+    if(d && d.rates && d.rates.PEN === 1 && d.fecha){
+      MONEDAS.forEach(c=>{ if(typeof d.rates[c.id] === 'number') FX[c.id] = d.rates[c.id]; });
+      FX_FECHA = d.fecha;
+      FX_STATE = 'cache';
+    }
+  }catch(e){}
+}
+
+async function fxFetch(){
+  if(!navigator.onLine){ FX_STATE = 'cache'; fxPaint(); return; }
+  FX_STATE = 'load'; fxPaint();
+  try{
+    const r = await fetch('https://open.er-api.com/v6/latest/PEN', { cache:'no-store' });
+    if(!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    if(!j || j.result !== 'success' || !j.rates) throw new Error('respuesta inesperada');
+    const nuevas = { PEN:1 };
+    MONEDAS.forEach(c=>{
+      const x = j.rates[c.id];
+      if(c.id !== 'PEN' && typeof x === 'number' && x > 0) nuevas[c.id] = x;
+    });
+    // solo se acepta si llegaron todas; media tabla nueva y media vieja confundiría
+    if(Object.keys(nuevas).length !== MONEDAS.length) throw new Error('faltan monedas');
+    Object.assign(FX, nuevas);
+    FX_FECHA = fxFecha(j.time_last_update_utc);
+    FX_STATE = 'ok';
+    try{ localStorage.setItem(FX_KEY, JSON.stringify({ rates:nuevas, fecha:FX_FECHA })); }catch(e){}
+  }catch(e){
+    console.warn('tasas:', e.message);
+    FX_STATE = 'cache';          // se queda con las guardadas, nunca se inventa una tasa
+  }
+  fxPaint();
+}
+function fxFecha(utc){
+  const d = utc ? new Date(utc) : new Date();
+  if(isNaN(d)) return FX_FECHA;
+  return d.toLocaleDateString(EN()?'en-GB':'es-PE', { day:'2-digit', month:'2-digit', year:'numeric' });
+}
+function fxPaint(){
+  const a = document.getElementById('fxout');
+  const corto = a ? a.dataset.corto === '1' : true;
+  if(a) a.innerHTML = fxRows(corto);
+  const b = document.getElementById('fxfoot'); if(b) b.innerHTML = fxStamp(!corto);
 }
 
 /* ---------- PUNTOS Y CUPONES ---------- */
@@ -2263,10 +2323,12 @@ function boot(){
     </div>`;
   splashShow();
   wxLoadCache();
+  fxLoadCache();
   render();
   if(S.user) dailyStreak();
   loadPhotos().then(()=>{ if(Object.keys(PHOTOS).length) render(); }).catch(()=>{});
   wxFetch();
+  fxFetch();
   netState();
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});

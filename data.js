@@ -516,7 +516,23 @@ const POINTS = { visit:50, review:30, route:200, streak:20 };
 const FOOD_TYPES = ['Tradicional Tacneña','Criolla','Marina','Parrillas','Comida Rápida'];
 
 /* ---------- 13. TIPOS DE CAMBIO REFERENCIALES ---------- */
-const FX = { PEN:1, CLP:255, BOB:1.85, USD:0.27 };
+/* Monedas del convertidor. Las tasas se piden en vivo a open.er-api.com;
+   estas son el respaldo para cuando no hay internet (consultadas el 29/11/2026). */
+const FX = { PEN:1, USD:0.28864, CLP:299.81, BOB:3.4073, MXN:5.6699,
+             ARS:462.08, BRL:1.6165, COP:1030.80, EUR:0.26372 };
+let FX_FECHA = '29/11/2026';
+
+const MONEDAS = [
+  { id:'PEN', sym:'S/',  name:'Soles',      nameEn:'Soles',      pais:'Perú',      paisEn:'Peru',      color:'var(--crimson-l)', dec:2 },
+  { id:'USD', sym:'$',   name:'Dólares',    nameEn:'Dollars',    pais:'EE. UU.',   paisEn:'USA',       color:'var(--green)',     dec:2 },
+  { id:'CLP', sym:'$',   name:'Pesos',      nameEn:'Pesos',      pais:'Chile',     paisEn:'Chile',     color:'var(--blue)',      dec:0 },
+  { id:'BOB', sym:'Bs',  name:'Bolivianos', nameEn:'Bolivianos', pais:'Bolivia',   paisEn:'Bolivia',   color:'var(--amber)',     dec:2 },
+  { id:'MXN', sym:'$',   name:'Pesos',      nameEn:'Pesos',      pais:'México',    paisEn:'Mexico',    color:'var(--purple)',    dec:2 },
+  { id:'ARS', sym:'$',   name:'Pesos',      nameEn:'Pesos',      pais:'Argentina', paisEn:'Argentina', color:'var(--blue)',      dec:0 },
+  { id:'BRL', sym:'R$',  name:'Reales',     nameEn:'Reais',      pais:'Brasil',    paisEn:'Brazil',    color:'var(--green)',     dec:2 },
+  { id:'COP', sym:'$',   name:'Pesos',      nameEn:'Pesos',      pais:'Colombia',  paisEn:'Colombia',  color:'var(--amber)',     dec:0 },
+  { id:'EUR', sym:'€',   name:'Euros',      nameEn:'Euros',      pais:'Europa',    paisEn:'Europe',    color:'var(--purple)',    dec:2 }
+];
 
 
 /* ---------- 15. ZONAS: qué tan lejos está cada sitio del centro ---------- */
@@ -605,6 +621,8 @@ const I18N = {
     planEmpty:'Tu plan está vacío. Agrega lugares desde cualquier ficha.',
     planTotal:'Gasto estimado del plan', remove:'Quitar', shareWhatsapp:'Compartir por WhatsApp',
     amount:'Monto', from:'Moneda de origen', fxNote:'Tipos de cambio referenciales. Verifica en una casa de cambio.',
+    fxLive:'Tasas de hoy', fxSaved:'Tasas guardadas del', fxUpdating:'Actualizando tasas…',
+    fxSource:'Fuente: open.er-api.com',
     zonesTitle:'Zonas para alojarse en Tacna', searchIn:'Buscar hospedaje en',
     lodgingNote:'TacnaGo no procesa reservas: te lleva a la plataforma original, igual que un buscador de hospedajes.',
     callNow:'Llamar', emergencyNote:'Números de emergencia nacionales del Perú. Guárdalos antes de salir.',
@@ -674,6 +692,8 @@ const I18N = {
     planEmpty:'Your plan is empty. Add places from any place card.',
     planTotal:'Estimated plan cost', remove:'Remove', shareWhatsapp:'Share on WhatsApp',
     amount:'Amount', from:'Source currency', fxNote:'Reference rates. Check at an exchange office.',
+    fxLive:'Today\u2019s rates', fxSaved:'Saved rates from', fxUpdating:'Updating rates…',
+    fxSource:'Source: open.er-api.com',
     zonesTitle:'Areas to stay in Tacna', searchIn:'Search lodging on',
     lodgingNote:'TacnaGo does not process bookings: it takes you to the original platform, like a lodging search engine.',
     callNow:'Call', emergencyNote:'Peru national emergency numbers. Save them before you go out.',
